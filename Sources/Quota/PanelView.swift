@@ -130,7 +130,7 @@ struct PanelView: View {
         ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 10))
-                Text(warning.0 + ": " + L.text("Usage unavailable. Check the account sign-in.")).help(warning.1).font(.quota(10)).fixedSize(horizontal: false, vertical: true)
+                Text(warning.0 + ": " + L.text(warning.1)).help(warning.1).font(.quota(10)).fixedSize(horizontal: false, vertical: true)
             }.foregroundStyle(Color(red: 0.98, green: 0.73, blue: 0.15))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

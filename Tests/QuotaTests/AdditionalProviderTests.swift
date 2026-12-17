@@ -8,6 +8,12 @@ final class AdditionalProviderTests: XCTestCase {
         XCTAssertNil(result.windows.first?.resetsAt)
         XCTAssertThrowsError(try T3LimitReader.goLimits(["usage": [:]]))
     }
+    func testClaudeUnavailableSubscriptionReportsSpecificMessage() throws {
+        let data = try JSONSerialization.data(withJSONObject: ["rate_limits_available": false, "rate_limits": NSNull(), "subscription_type": NSNull()])
+        XCTAssertThrowsError(try T3LimitReader.claude(data)) { error in
+            XCTAssertEqual((error as? UsageFailure)?.message, "No active Claude subscription limits.")
+        }
+    }
     func testAntigravityQuota() throws {
         func field(_ tag: [UInt8], _ value: Data) -> Data {
             Data(tag + [UInt8(value.count)]) + value

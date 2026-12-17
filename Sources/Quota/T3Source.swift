@@ -183,7 +183,15 @@ struct T3LimitReader: Sendable {
         return T3Limits(checkedAt: T3Date.iso(), windows: windows, resetCredits: credits)
     }
     static func claude(_ data: Data) throws -> T3Limits {
-        guard let body = try JSONSerialization.jsonObject(with: data) as? [String: Any], body["rate_limits_available"] as? Bool == true, let rates = body["rate_limits"] as? [String: Any] else { throw UsageFailure("Claude could not read usage limits.") }
+        guard let body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw UsageFailure("Claude could not read usage limits.")
+        }
+        if body["rate_limits_available"] as? Bool == false {
+            throw UsageFailure("No active Claude subscription limits.")
+        }
+        guard body["rate_limits_available"] as? Bool == true, let rates = body["rate_limits"] as? [String: Any] else {
+            throw UsageFailure("Claude could not read usage limits.")
+        }
         var windows: [T3Window] = []
         for (id, kind, label, duration) in [("five_hour", "session", "Session", 300), ("seven_day", "weekly", "Weekly", 10080)] {
             guard let row = rates[id] as? [String: Any], let used = row["utilization"] as? Double, used.isFinite else { continue }

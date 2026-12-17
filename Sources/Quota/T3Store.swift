@@ -13,20 +13,34 @@ final class T3Store {
     var refreshing = false
     var historyLoading = false
     var days = 30
-    var metric = T3Metric.limits
+    var metric = T3Metric.limits {
+        didSet {
+            if !suppressMetricSave {
+                defaults.set(metric.rawValue, forKey: Self.metricKey)
+                hasSavedMetric = true
+            }
+        }
+    }
     var selectedProvider: T3Provider?
     var notices: [String] = []
+    private static let metricKey = "t3-port-metric"
+    private let defaults: UserDefaults
+    private var hasSavedMetric = false
+    private var suppressMetricSave = false
     private let poolEngine = T3PoolEngine()
     private var poolRevision = 0
     private let source: T3Source
     private let history: T3History
     private var timer: Task<Void, Never>?
     private var lastRefresh = Date.distantPast
-    init(source: T3Source = T3Source()) {
-        self.source = source; history = T3History(source: source)
+    init(source: T3Source = T3Source(), defaults: UserDefaults = .standard) {
+        self.source = source; self.defaults = defaults; history = T3History(source: source)
         accounts = source.accounts()
-        if let data = UserDefaults.standard.data(forKey: "t3-port-summary"), let cached = try? JSONDecoder().decode(T3Summary.self, from: data) { summary = cached }
-        if let data = UserDefaults.standard.data(forKey: "t3-port-limits"), let cached = try? JSONDecoder().decode([String: T3LimitAccount].self, from: data) { limitAccounts = cached.filter { id, snapshot in snapshot.driver != "antigravity" && accounts.contains { $0.id == id } }; rebuildPools() }
+        if let saved = defaults.string(forKey: Self.metricKey), let restored = T3Metric(rawValue: saved) {
+            suppressMetricSave = true; metric = restored; suppressMetricSave = false; hasSavedMetric = true
+        }
+        if let data = defaults.data(forKey: "t3-port-summary"), let cached = try? JSONDecoder().decode(T3Summary.self, from: data) { summary = cached }
+        if let data = defaults.data(forKey: "t3-port-limits"), let cached = try? JSONDecoder().decode([String: T3LimitAccount].self, from: data) { limitAccounts = cached.filter { id, snapshot in snapshot.driver != "antigravity" && accounts.contains { $0.id == id } }; rebuildPools() }
     }
     func start() {
         timer?.cancel()
@@ -64,7 +78,10 @@ final class T3Store {
             }
         }
         await historyRefresh
-        if let data = try? JSONEncoder().encode(limitAccounts) { UserDefaults.standard.set(data, forKey: "t3-port-limits") }
+        if !hasSavedMetric && limitAccounts.isEmpty && (summary?.totalTokens ?? 0) > 0 && metric == .limits {
+            suppressMetricSave = true; metric = .tokens; suppressMetricSave = false
+        }
+        if let data = try? JSONEncoder().encode(limitAccounts) { defaults.set(data, forKey: "t3-port-limits") }
         refreshing = false
     }
     func refreshHistory(scan: Bool = false) async {
@@ -74,7 +91,7 @@ final class T3Store {
         do {
             let result = try await history.summary(days: requestedDays, provider: requestedProvider?.rawValue, scan: scan)
             summary = result.0; historyDate = result.1; notices = result.2; summaryError = nil
-            if let data = try? JSONEncoder().encode(result.0) { UserDefaults.standard.set(data, forKey: "t3-port-summary") }
+            if let data = try? JSONEncoder().encode(result.0) { defaults.set(data, forKey: "t3-port-summary") }
         } catch { summaryError = (error as? UsageFailure)?.message ?? "Could not read usage history." }
         historyLoading = false
         if days != requestedDays || selectedProvider != requestedProvider { await refreshHistory() }
@@ -90,7 +107,7 @@ final class T3Store {
         try source.localAccounts.remove(account)
         accounts = source.accounts(); limitAccounts[account.id] = nil; errors[account.id] = nil
         rebuildPools()
-        if let data = try? JSONEncoder().encode(limitAccounts) { UserDefaults.standard.set(data, forKey: "t3-port-limits") }
+        if let data = try? JSONEncoder().encode(limitAccounts) { defaults.set(data, forKey: "t3-port-limits") }
     }
     func restoreAccounts() throws { try source.localAccounts.restoreDiscovered(); accounts = source.accounts() }
     private func rebuildPools() {
