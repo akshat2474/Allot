@@ -8,6 +8,27 @@ enum Antigravity {
         }.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    /// Locate Antigravity conversation transcripts without walking artifact/media trees or double-counting transcript_full.jsonl.
+    static func transcripts(in home: URL) -> [URL] {
+        let brain = home.appendingPathComponent(".gemini/antigravity/brain")
+        guard let conversations = try? FileManager.default.contentsOfDirectory(
+            at: brain, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        ) else { return [] }
+        return conversations.compactMap { conversation in
+            guard (try? conversation.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+            let transcript = conversation.appendingPathComponent(".system_generated/logs/transcript.jsonl")
+            return FileManager.default.fileExists(atPath: transcript.path) ? transcript : nil
+        }
+    }
+
+    static func sessionID(for transcriptURL: URL) -> String? {
+        let logs = transcriptURL.deletingLastPathComponent()
+        let generated = logs.deletingLastPathComponent()
+        guard logs.lastPathComponent == "logs", generated.lastPathComponent == ".system_generated" else { return nil }
+        let id = generated.deletingLastPathComponent().lastPathComponent
+        return id.isEmpty ? nil : id
+    }
+
     static func read(in home: URL, now: Date = Date()) async throws -> T3Limits {
         for database in databases(in: home) {
             let query = "SELECT value FROM ItemTable WHERE key='antigravityUnifiedStateSync.userStatus' AND length(value)<1000000 LIMIT 1"

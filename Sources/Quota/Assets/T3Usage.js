@@ -1,4 +1,4 @@
-// T3 Code usage logic, MIT; see T3-LICENSE.txt. Cache compatibility adapted through v18.
+// Extracted from T3 Code 60f70d98cdeb2c692db649b9ade3adf74dd62bf9; MIT license in T3-LICENSE.txt. Native I/O and SwiftUI replace the host and chart.
 var T3Usage = (() => {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -18,7 +18,7 @@ var T3Usage = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // t3-source/entry.ts
+  // tools/t3-source/entry.ts
   var entry_exports = {};
   __export(entry_exports, {
     cursorRateModel: () => cursorRateModel,
@@ -31,7 +31,7 @@ var T3Usage = (() => {
     updateHistoryTranscriptJSON: () => updateHistoryTranscriptJSON
   });
 
-  // t3-source/core.ts
+  // tools/t3-source/core.ts
   var EMPTY_TOTALS = {
     uncachedInputTokens: 0,
     cachedInputTokens: 0,
@@ -48,7 +48,7 @@ var T3Usage = (() => {
     return Number.isNaN(parsed) ? null : parsed;
   }
 
-  // t3-source/pricing.ts
+  // tools/t3-source/pricing.ts
   function createOverrideRateTable(overrides) {
     return new Map(
       Object.entries(overrides).map(([model, prices]) => {
@@ -310,7 +310,7 @@ var T3Usage = (() => {
     return record.totals.cachedInputTokens * (rates.inputCostPerToken - rates.cacheReadCostPerToken);
   }
 
-  // t3-source/aggregation.ts
+  // tools/t3-source/aggregation.ts
   function makeDayFormatter(timeZone) {
     let format;
     try {
@@ -571,7 +571,7 @@ var T3Usage = (() => {
     return "modelPriced";
   }
 
-  // t3-source/merge.ts
+  // tools/t3-source/merge.ts
   var USAGE_MERGE_COMPATIBLE_SINCE = 4;
   function fingerprintKey(fingerprint) {
     return [
@@ -934,7 +934,7 @@ var T3Usage = (() => {
     };
   }
 
-  // t3-source/limits.ts
+  // tools/t3-source/limits.ts
   var MINUTE = 6e4;
   var HOUR = 60 * MINUTE;
   var DAY = 24 * HOUR;
@@ -1162,7 +1162,7 @@ var T3Usage = (() => {
     return `resets in ${formatDuration(resetsAt - now)}`;
   }
 
-  // t3-source/claude.ts
+  // tools/t3-source/claude.ts
   var CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
   function parseClaudeLine(line) {
     let parsed;
@@ -1244,7 +1244,7 @@ var T3Usage = (() => {
     return records;
   }
 
-  // t3-source/codex.ts
+  // tools/t3-source/codex.ts
   var CODEX_USAGE_FIELDS = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens"];
   var isCodexTokenUsage = (u) => CODEX_USAGE_FIELDS.every((k) => Number.isInteger(u[k]) && u[k] >= 0) && u.cached_input_tokens + u.cache_write_input_tokens <= u.input_tokens && u.reasoning_output_tokens <= u.output_tokens && u.total_tokens >= u.input_tokens + u.output_tokens;
   function readCodexTokenUsage(value) {
@@ -1517,7 +1517,64 @@ var T3Usage = (() => {
     return "standard";
   }
 
-  // t3-source/cursorCache.ts
+  // tools/t3-source/antigravity.ts
+  function initialAntigravityScanState() {
+    return { model: null };
+  }
+  function antigravityRateModel(model) {
+    return model.trim().replace(/(?:-tiered)?(?:-thinking)?(?:-(?:none|minimal|low|medium|high|xhigh|extra|max))?$/, "");
+  }
+  function nonNegativeInt(value) {
+    return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+  }
+  function readOptionalCount(value) {
+    return value === void 0 || value === null ? 0 : nonNegativeInt(value);
+  }
+  function parseAntigravityLine(line, state) {
+    let raw;
+    try {
+      const parsed = JSON.parse(line);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return [];
+      raw = parsed;
+    } catch {
+      return [];
+    }
+    const explicitModel = typeof raw.model === "string" && raw.model.trim().length > 0 ? raw.model.trim() : null;
+    if (explicitModel !== null) state.model = explicitModel;
+    const hasUsage = raw.input_tokens !== void 0 || raw.output_tokens !== void 0 || raw.cache_read_tokens !== void 0;
+    if (!hasUsage) return [];
+    const input = readOptionalCount(raw.input_tokens);
+    const cached = readOptionalCount(raw.cache_read_tokens);
+    const output = readOptionalCount(raw.output_tokens);
+    if (input === null || cached === null || output === null) return [];
+    if (input === 0 && cached === 0 && output === 0) return [];
+    const timestampMs = parseTimestampMs(raw.created_at);
+    if (timestampMs === null) return [];
+    const sessionId = typeof raw.session_id === "string" ? raw.session_id : "";
+    const model = explicitModel ?? state.model ?? "antigravity";
+    const rateModel = antigravityRateModel(model);
+    const stepIndex = nonNegativeInt(raw.step_index);
+    const dedupeKey = sessionId.length > 0 && stepIndex !== null ? `antigravity:${sessionId}:${stepIndex}` : null;
+    return [{
+      provider: "antigravity",
+      timestampMs,
+      model,
+      ...rateModel.length > 0 && rateModel !== model ? { rateModel } : {},
+      sessionId,
+      totals: {
+        uncachedInputTokens: input,
+        cachedInputTokens: cached,
+        cacheCreationTokens: 0,
+        outputTokens: output,
+        reasoningTokens: 0
+      },
+      reportedCostUsd: null,
+      speed: "standard",
+      dedupeKey
+    }];
+  }
+
+  // tools/t3-source/cursorCache.ts
   var CURSOR_ACCOUNT_TTL_MS = 60 * 1e3;
   var REFETCH_OVERLAP_MS = 60 * 60 * 1e3;
   var isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
@@ -1590,7 +1647,7 @@ var T3Usage = (() => {
     return caches;
   }
 
-  // t3-source/entry.ts
+  // tools/t3-source/entry.ts
   function cursorRateModel(model) {
     const base = model.replace(/^cursor-/, "").replace(/(?:-thinking)?(?:-(?:none|minimal|low|medium|high|xhigh|max))?(?:-fast)?$/, "");
     return base.startsWith("grok-") ? "xai/" + base : base;
@@ -1612,8 +1669,13 @@ var T3Usage = (() => {
   }
   function parseTranscript(input) {
     const records = [];
-    const state = initialCodexScanState();
-    for (const line of input.lines) records.push(...input.provider === "claude" ? parseClaudeLine(line) : parseCodexLine(line, state));
+    const codexState = initialCodexScanState();
+    const antigravityState = initialAntigravityScanState();
+    for (const line of input.lines) {
+      if (input.provider === "claude") records.push(...parseClaudeLine(line));
+      else if (input.provider === "antigravity") records.push(...parseAntigravityLine(line, antigravityState));
+      else records.push(...parseCodexLine(line, codexState));
+    }
     return records;
   }
   function parseTranscriptJSON(json) {

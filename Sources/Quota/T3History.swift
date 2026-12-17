@@ -63,8 +63,13 @@ actor T3History {
                     files[url.path] = ["path": url.path, "provider": provider, "size": -1, "mtimeMs": 0.0]
                 }
             }
+            for url in Antigravity.transcripts(in: userHome) where files[url.path] == nil {
+                guard let info = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]), info.isRegularFile == true,
+                      let modified = info.contentModificationDate, modified.timeIntervalSince1970 * 1000 >= cutoff else { continue }
+                files[url.path] = ["path": url.path, "provider": "antigravity", "size": -1, "mtimeMs": 0.0]
+            }
             for (path, cached) in files {
-                guard let provider = cached["provider"] as? String, ["claude", "codex"].contains(provider),
+                guard let provider = cached["provider"] as? String, ["claude", "codex", "antigravity"].contains(provider),
                       let attributes = try? FileManager.default.attributesOfItem(atPath: path),
                       let modified = attributes[.modificationDate] as? Date, modified.timeIntervalSince1970 * 1000 >= cutoff,
                       let size = attributes[.size] as? Int else { continue }
@@ -100,11 +105,38 @@ actor T3History {
         summaries[key] = (Date(), result.0, result.1, result.2)
         return result
     }
+    private nonisolated static func markers(for provider: String) -> [Data] {
+        switch provider {
+        case "claude": ["\"usage\""].map { Data($0.utf8) }
+        case "antigravity": ["\"input_tokens\"", "\"output_tokens\"", "\"cache_read_tokens\""].map { Data($0.utf8) }
+        default: ["\"token_count\"", "\"token_usage_record\"", "\"turn_context\"", "\"thread_settings_applied\"", "\"session_meta\""].map { Data($0.utf8) }
+        }
+    }
+
+    private nonisolated static func projectLine(_ object: [String: Any], provider: String, path: String) -> [String: Any] {
+        if provider == "antigravity" {
+            var projected = object.filter {
+                ["step_index", "type", "created_at", "model", "input_tokens", "output_tokens", "cache_read_tokens", "session_id"].contains($0.key)
+            }
+            if projected["session_id"] == nil, let sessionID = Antigravity.sessionID(for: URL(fileURLWithPath: path)) {
+                projected["session_id"] = sessionID
+            }
+            return projected
+        }
+        var projected = object.filter { ["type", "timestamp", "requestId", "sessionId", "costUSD"].contains($0.key) }
+        if provider == "claude", let message = object["message"] as? [String: Any] {
+            projected["message"] = message.filter { ["id", "model", "usage"].contains($0.key) }
+        } else if let payload = object["payload"] as? [String: Any] {
+            projected["payload"] = payload.filter { ["type", "id", "session_id", "model_provider", "turn_id", "response_id", "model", "thread_settings", "forked_from_id", "source", "info", "usage"].contains($0.key) }
+        }
+        return projected
+    }
+
     nonisolated static func projectedLines(path: String, provider: String) throws -> [String] {
         let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
         defer { try? handle.close() }
         var pending = Data(), lines: [String] = []
-        let markers = (provider == "claude" ? ["\"usage\""] : ["\"token_count\"", "\"token_usage_record\"", "\"turn_context\"", "\"thread_settings_applied\"", "\"session_meta\""]).map { Data($0.utf8) }
+        let markers = Self.markers(for: provider)
         let newline = Data([10])
         while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty {
             try autoreleasepool {
@@ -116,12 +148,7 @@ actor T3History {
                     cursor = separator.upperBound
                     guard markers.contains(where: { data.range(of: $0) != nil }),
                           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-                    var projected = object.filter { ["type", "timestamp", "requestId", "sessionId", "costUSD"].contains($0.key) }
-                    if provider == "claude", let message = object["message"] as? [String: Any] {
-                        projected["message"] = message.filter { ["id", "model", "usage"].contains($0.key) }
-                    } else if let payload = object["payload"] as? [String: Any] {
-                        projected["payload"] = payload.filter { ["type", "id", "session_id", "model_provider", "turn_id", "response_id", "model", "thread_settings", "forked_from_id", "source", "info", "usage"].contains($0.key) }
-                    }
+                    let projected = Self.projectLine(object, provider: provider, path: path)
                     lines.append(String(decoding: try JSONSerialization.data(withJSONObject: projected), as: UTF8.self))
                 }
                 pending.removeSubrange(..<cursor)

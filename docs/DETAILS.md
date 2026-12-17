@@ -12,7 +12,7 @@ The official provider CLIs are required for Claude/Codex authentication and quot
 | Claude | Live usage-only Claude Code SDK control request | Local project scans; optional T3 records |
 | Cursor | Live current-period quota from the Cursor app or an existing T3 sign-in | T3’s saved account-usage cache |
 | OpenCode Go | Local OpenCode key and Go usage endpoint. An expired key requires signing in again. | Local OpenCode database, including other models. Reported cost when positive, otherwise an API estimate. |
-| Antigravity IDE | Reads unexpired per-model quotas saved by the IDE. Open the IDE to refresh. Cache format may change. | Imported history only |
+| Antigravity IDE | Reads unexpired per-model quotas saved by the IDE. Open the IDE to refresh. Cache format may change. | Local Antigravity transcript scans; optional T3 records |
 | Other T3 providers | No implemented subscription-quota transport | Available normalized T3 history |
 
 Gemini CLI, GitHub Copilot, Windsurf, Perplexity and standalone Grok subscription limits are **not implemented**. The app does not substitute developer API spending for subscription quota.

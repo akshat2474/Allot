@@ -4,6 +4,7 @@ import {mergeUsage} from './merge';
 import {collectLimitPools, displayLimitWindows, cursorUsageWindowDetails, paceRemainingPercent, remainingPercent, formatResetsIn} from './limits';
 import {parseClaudeLine} from './claude';
 import {parseCodexLine, initialCodexScanState} from './codex';
+import {parseAntigravityLine, initialAntigravityScanState} from './antigravity';
 import {decodeCursorAccountCaches} from './cursorCache';
 
 export function cursorRateModel(model:string) {
@@ -21,8 +22,13 @@ export function poolJSON(json:string) {
 }
 function parseTranscript(input:any) {
  const records=[];
- const state=initialCodexScanState();
- for(const line of input.lines) records.push(...(input.provider==='claude'?parseClaudeLine(line):parseCodexLine(line,state)));
+ const codexState=initialCodexScanState();
+ const antigravityState=initialAntigravityScanState();
+ for(const line of input.lines) {
+  if(input.provider==='claude') records.push(...parseClaudeLine(line));
+  else if(input.provider==='antigravity') records.push(...parseAntigravityLine(line,antigravityState));
+  else records.push(...parseCodexLine(line,codexState));
+ }
  return records;
 }
 export function parseTranscriptJSON(json:string) { return JSON.stringify(parseTranscript(JSON.parse(json))); }
